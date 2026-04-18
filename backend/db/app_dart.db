@@ -1,0 +1,598 @@
+-- app_dart database bootstrap script
+-- Use: mysql -u root -p < db/app_dart.db
+
+CREATE DATABASE IF NOT EXISTS app_dart
+  CHARACTER SET utf8mb4
+  COLLATE utf8mb4_unicode_ci;
+
+USE app_dart;
+
+CREATE TABLE IF NOT EXISTS users (
+  id INT UNSIGNED NOT NULL AUTO_INCREMENT,
+  full_name VARCHAR(120) NOT NULL,
+  email VARCHAR(191) NOT NULL,
+  password VARCHAR(255) NOT NULL,
+  PRIMARY KEY (id),
+  UNIQUE KEY uq_users_email (email)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+CREATE TABLE IF NOT EXISTS schema_migrations (
+  id INT UNSIGNED NOT NULL AUTO_INCREMENT,
+  file_name VARCHAR(255) NOT NULL,
+  executed_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY (id),
+  UNIQUE KEY uq_schema_migrations_file_name (file_name)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+-- ===== DATABASE FUNCTIONS & PROCEDURES =====
+-- Helper: kiểm tra email đã tồn tại chưa
+DROP FUNCTION IF EXISTS fn_user_exists_by_email;
+DELIMITER $$
+CREATE FUNCTION fn_user_exists_by_email(p_email VARCHAR(191))
+RETURNS TINYINT
+DETERMINISTIC
+READS SQL DATA
+BEGIN
+  DECLARE v_count INT DEFAULT 0;
+
+  SELECT COUNT(*)
+  INTO v_count
+  FROM users
+  WHERE email = p_email;
+
+  RETURN IF(v_count > 0, 1, 0);
+END$$
+DELIMITER ;
+
+-- Procedure: đăng ký user mới
+DROP PROCEDURE IF EXISTS sp_register_user;
+DELIMITER $$
+CREATE PROCEDURE sp_register_user(
+  IN p_full_name VARCHAR(120),
+  IN p_email VARCHAR(191),
+  IN p_password VARCHAR(255)
+)
+BEGIN
+  IF fn_user_exists_by_email(p_email) = 1 THEN
+    SIGNAL SQLSTATE '45000'
+      SET MESSAGE_TEXT = 'EMAIL_ALREADY_EXISTS';
+  END IF;
+
+  INSERT INTO users (full_name, email, password)
+  VALUES (p_full_name, p_email, p_password);
+
+  SELECT id, full_name, email
+  FROM users
+  WHERE id = LAST_INSERT_ID();
+END$$
+DELIMITER ;
+
+-- Procedure: đăng nhập
+DROP PROCEDURE IF EXISTS sp_login_user;
+DELIMITER $$
+CREATE PROCEDURE sp_login_user(
+  IN p_email VARCHAR(191),
+  IN p_password VARCHAR(255)
+)
+BEGIN
+  SELECT id, full_name, email
+  FROM users
+  WHERE email = p_email
+    AND password = p_password
+  LIMIT 1;
+END$$
+DELIMITER ;
+
+-- ===== CORE DOMAIN TABLES =====
+
+CREATE TABLE IF NOT EXISTS user_profiles (
+  user_id INT UNSIGNED NOT NULL,
+  phone VARCHAR(20) NULL,
+  date_of_birth DATE NULL,
+  gender ENUM('male', 'female', 'other') NULL,
+  country VARCHAR(120) NULL,
+  city VARCHAR(120) NULL,
+  address VARCHAR(255) NULL,
+  bio TEXT NULL,
+  avatar_url VARCHAR(500) NULL,
+  created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  PRIMARY KEY (user_id),
+  CONSTRAINT fk_user_profiles_user
+    FOREIGN KEY (user_id) REFERENCES users(id)
+    ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+CREATE TABLE IF NOT EXISTS educations (
+  id INT UNSIGNED NOT NULL AUTO_INCREMENT,
+  user_id INT UNSIGNED NOT NULL,
+  school_name VARCHAR(180) NOT NULL,
+  degree VARCHAR(120) NULL,
+  field_of_study VARCHAR(120) NULL,
+  start_date DATE NULL,
+  end_date DATE NULL,
+  is_current TINYINT(1) NOT NULL DEFAULT 0,
+  description TEXT NULL,
+  created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  PRIMARY KEY (id),
+  KEY idx_educations_user (user_id),
+  CONSTRAINT fk_educations_user
+    FOREIGN KEY (user_id) REFERENCES users(id)
+    ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+CREATE TABLE IF NOT EXISTS experiences (
+  id INT UNSIGNED NOT NULL AUTO_INCREMENT,
+  user_id INT UNSIGNED NOT NULL,
+  company_name VARCHAR(180) NOT NULL,
+  job_title VARCHAR(150) NOT NULL,
+  employment_type VARCHAR(80) NULL,
+  location VARCHAR(180) NULL,
+  start_date DATE NULL,
+  end_date DATE NULL,
+  is_current TINYINT(1) NOT NULL DEFAULT 0,
+  description TEXT NULL,
+  created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  PRIMARY KEY (id),
+  KEY idx_experiences_user (user_id),
+  KEY idx_experiences_company (company_name),
+  CONSTRAINT fk_experiences_user
+    FOREIGN KEY (user_id) REFERENCES users(id)
+    ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+CREATE TABLE IF NOT EXISTS projects (
+  id INT UNSIGNED NOT NULL AUTO_INCREMENT,
+  user_id INT UNSIGNED NOT NULL,
+  experience_id INT UNSIGNED NULL,
+  project_name VARCHAR(200) NOT NULL,
+  role_name VARCHAR(150) NULL,
+  start_date DATE NULL,
+  end_date DATE NULL,
+  project_url VARCHAR(500) NULL,
+  description TEXT NULL,
+  created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  PRIMARY KEY (id),
+  KEY idx_projects_user (user_id),
+  KEY idx_projects_experience (experience_id),
+  CONSTRAINT fk_projects_user
+    FOREIGN KEY (user_id) REFERENCES users(id)
+    ON DELETE CASCADE,
+  CONSTRAINT fk_projects_experience
+    FOREIGN KEY (experience_id) REFERENCES experiences(id)
+    ON DELETE SET NULL
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+CREATE TABLE IF NOT EXISTS portfolios (
+  id INT UNSIGNED NOT NULL AUTO_INCREMENT,
+  user_id INT UNSIGNED NOT NULL,
+  title VARCHAR(200) NOT NULL,
+  file_url VARCHAR(500) NULL,
+  thumbnail_url VARCHAR(500) NULL,
+  description TEXT NULL,
+  created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  PRIMARY KEY (id),
+  KEY idx_portfolios_user (user_id),
+  CONSTRAINT fk_portfolios_user
+    FOREIGN KEY (user_id) REFERENCES users(id)
+    ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+CREATE TABLE IF NOT EXISTS skills (
+  id INT UNSIGNED NOT NULL AUTO_INCREMENT,
+  name VARCHAR(120) NOT NULL,
+  slug VARCHAR(160) NOT NULL,
+  created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY (id),
+  UNIQUE KEY uq_skills_name (name),
+  UNIQUE KEY uq_skills_slug (slug)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+CREATE TABLE IF NOT EXISTS user_skills (
+  user_id INT UNSIGNED NOT NULL,
+  skill_id INT UNSIGNED NOT NULL,
+  proficiency_level ENUM('beginner', 'intermediate', 'advanced', 'expert')
+    NOT NULL DEFAULT 'intermediate',
+  years_of_experience DECIMAL(4,1) NULL,
+  created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY (user_id, skill_id),
+  KEY idx_user_skills_skill (skill_id),
+  CONSTRAINT fk_user_skills_user
+    FOREIGN KEY (user_id) REFERENCES users(id)
+    ON DELETE CASCADE,
+  CONSTRAINT fk_user_skills_skill
+    FOREIGN KEY (skill_id) REFERENCES skills(id)
+    ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+CREATE TABLE IF NOT EXISTS job_categories (
+  id INT UNSIGNED NOT NULL AUTO_INCREMENT,
+  name VARCHAR(120) NOT NULL,
+  slug VARCHAR(160) NOT NULL,
+  description TEXT NULL,
+  created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY (id),
+  UNIQUE KEY uq_job_categories_name (name),
+  UNIQUE KEY uq_job_categories_slug (slug)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+CREATE TABLE IF NOT EXISTS jobs (
+  id INT UNSIGNED NOT NULL AUTO_INCREMENT,
+  category_id INT UNSIGNED NOT NULL,
+  company_name VARCHAR(180) NOT NULL,
+  title VARCHAR(180) NOT NULL,
+  description TEXT NULL,
+  location VARCHAR(180) NULL,
+  salary_min DECIMAL(12,2) NULL,
+  salary_max DECIMAL(12,2) NULL,
+  employment_type ENUM('full_time', 'part_time', 'contract', 'internship', 'freelance')
+    NOT NULL DEFAULT 'full_time',
+  level_name VARCHAR(80) NULL,
+  is_active TINYINT(1) NOT NULL DEFAULT 1,
+  published_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  expires_at DATETIME NULL,
+  created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  PRIMARY KEY (id),
+  KEY idx_jobs_category (category_id),
+  KEY idx_jobs_active_published (is_active, published_at),
+  KEY idx_jobs_location (location),
+  CONSTRAINT fk_jobs_category
+    FOREIGN KEY (category_id) REFERENCES job_categories(id)
+    ON DELETE RESTRICT
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+CREATE TABLE IF NOT EXISTS job_skills (
+  job_id INT UNSIGNED NOT NULL,
+  skill_id INT UNSIGNED NOT NULL,
+  is_required TINYINT(1) NOT NULL DEFAULT 1,
+  created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY (job_id, skill_id),
+  KEY idx_job_skills_skill (skill_id),
+  CONSTRAINT fk_job_skills_job
+    FOREIGN KEY (job_id) REFERENCES jobs(id)
+    ON DELETE CASCADE,
+  CONSTRAINT fk_job_skills_skill
+    FOREIGN KEY (skill_id) REFERENCES skills(id)
+    ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+CREATE TABLE IF NOT EXISTS applications (
+  id INT UNSIGNED NOT NULL AUTO_INCREMENT,
+  user_id INT UNSIGNED NOT NULL,
+  job_id INT UNSIGNED NOT NULL,
+  status ENUM('pending', 'reviewing', 'interview', 'offered', 'accepted', 'rejected', 'withdrawn')
+    NOT NULL DEFAULT 'pending',
+  cover_letter TEXT NULL,
+  cv_url VARCHAR(500) NULL,
+  applied_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  PRIMARY KEY (id),
+  UNIQUE KEY uq_applications_user_job (user_id, job_id),
+  KEY idx_applications_status (status),
+  KEY idx_applications_job (job_id),
+  CONSTRAINT fk_applications_user
+    FOREIGN KEY (user_id) REFERENCES users(id)
+    ON DELETE CASCADE,
+  CONSTRAINT fk_applications_job
+    FOREIGN KEY (job_id) REFERENCES jobs(id)
+    ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+CREATE TABLE IF NOT EXISTS application_status_history (
+  id INT UNSIGNED NOT NULL AUTO_INCREMENT,
+  application_id INT UNSIGNED NOT NULL,
+  old_status ENUM('pending', 'reviewing', 'interview', 'offered', 'accepted', 'rejected', 'withdrawn')
+    NULL,
+  new_status ENUM('pending', 'reviewing', 'interview', 'offered', 'accepted', 'rejected', 'withdrawn')
+    NOT NULL,
+  note_text VARCHAR(500) NULL,
+  changed_by_user_id INT UNSIGNED NULL,
+  changed_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY (id),
+  KEY idx_app_status_history_app (application_id),
+  KEY idx_app_status_history_changed_by (changed_by_user_id),
+  CONSTRAINT fk_app_status_history_app
+    FOREIGN KEY (application_id) REFERENCES applications(id)
+    ON DELETE CASCADE,
+  CONSTRAINT fk_app_status_history_user
+    FOREIGN KEY (changed_by_user_id) REFERENCES users(id)
+    ON DELETE SET NULL
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+CREATE TABLE IF NOT EXISTS conversations (
+  id INT UNSIGNED NOT NULL AUTO_INCREMENT,
+  user_id INT UNSIGNED NOT NULL,
+  company_name VARCHAR(180) NOT NULL,
+  job_id INT UNSIGNED NULL,
+  last_message_at DATETIME NULL,
+  created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  PRIMARY KEY (id),
+  KEY idx_conversations_user_last (user_id, last_message_at),
+  KEY idx_conversations_job (job_id),
+  CONSTRAINT fk_conversations_user
+    FOREIGN KEY (user_id) REFERENCES users(id)
+    ON DELETE CASCADE,
+  CONSTRAINT fk_conversations_job
+    FOREIGN KEY (job_id) REFERENCES jobs(id)
+    ON DELETE SET NULL
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+CREATE TABLE IF NOT EXISTS messages (
+  id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+  conversation_id INT UNSIGNED NOT NULL,
+  sender_type ENUM('candidate', 'recruiter', 'system') NOT NULL,
+  sender_user_id INT UNSIGNED NULL,
+  message_text TEXT NOT NULL,
+  is_read TINYINT(1) NOT NULL DEFAULT 0,
+  sent_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY (id),
+  KEY idx_messages_conversation_sent (conversation_id, sent_at),
+  KEY idx_messages_sender_user (sender_user_id),
+  CONSTRAINT fk_messages_conversation
+    FOREIGN KEY (conversation_id) REFERENCES conversations(id)
+    ON DELETE CASCADE,
+  CONSTRAINT fk_messages_sender_user
+    FOREIGN KEY (sender_user_id) REFERENCES users(id)
+    ON DELETE SET NULL
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+CREATE TABLE IF NOT EXISTS notifications (
+  id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+  user_id INT UNSIGNED NOT NULL,
+  type_name VARCHAR(80) NOT NULL,
+  title VARCHAR(200) NOT NULL,
+  body_text TEXT NULL,
+  payload_json JSON NULL,
+  is_read TINYINT(1) NOT NULL DEFAULT 0,
+  created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  read_at DATETIME NULL,
+  PRIMARY KEY (id),
+  KEY idx_notifications_user_read_created (user_id, is_read, created_at),
+  CONSTRAINT fk_notifications_user
+    FOREIGN KEY (user_id) REFERENCES users(id)
+    ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+CREATE TABLE IF NOT EXISTS notification_settings (
+  user_id INT UNSIGNED NOT NULL,
+  email_enabled TINYINT(1) NOT NULL DEFAULT 1,
+  push_enabled TINYINT(1) NOT NULL DEFAULT 1,
+  application_updates_enabled TINYINT(1) NOT NULL DEFAULT 1,
+  message_updates_enabled TINYINT(1) NOT NULL DEFAULT 1,
+  marketing_enabled TINYINT(1) NOT NULL DEFAULT 0,
+  updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  PRIMARY KEY (user_id),
+  CONSTRAINT fk_notification_settings_user
+    FOREIGN KEY (user_id) REFERENCES users(id)
+    ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+CREATE TABLE IF NOT EXISTS sessions (
+  id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+  user_id INT UNSIGNED NOT NULL,
+  access_token VARCHAR(255) NOT NULL,
+  refresh_token VARCHAR(255) NOT NULL,
+  user_agent VARCHAR(255) NULL,
+  ip_address VARCHAR(64) NULL,
+  is_revoked TINYINT(1) NOT NULL DEFAULT 0,
+  expires_at DATETIME NOT NULL,
+  created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  revoked_at DATETIME NULL,
+  PRIMARY KEY (id),
+  UNIQUE KEY uq_sessions_access_token (access_token),
+  UNIQUE KEY uq_sessions_refresh_token (refresh_token),
+  KEY idx_sessions_user_revoked (user_id, is_revoked),
+  KEY idx_sessions_expires_at (expires_at),
+  CONSTRAINT fk_sessions_user
+    FOREIGN KEY (user_id) REFERENCES users(id)
+    ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+-- ===== STORED PROCEDURES FOR CORE FLOWS =====
+
+DROP PROCEDURE IF EXISTS sp_apply_job;
+DELIMITER $$
+CREATE PROCEDURE sp_apply_job(
+  IN p_user_id INT UNSIGNED,
+  IN p_job_id INT UNSIGNED,
+  IN p_cover_letter TEXT,
+  IN p_cv_url VARCHAR(500)
+)
+BEGIN
+  DECLARE v_app_id INT UNSIGNED;
+
+  INSERT INTO applications (user_id, job_id, status, cover_letter, cv_url)
+  VALUES (p_user_id, p_job_id, 'pending', p_cover_letter, p_cv_url);
+
+  SET v_app_id = LAST_INSERT_ID();
+
+  INSERT INTO application_status_history (
+    application_id,
+    old_status,
+    new_status,
+    note_text,
+    changed_by_user_id
+  ) VALUES (
+    v_app_id,
+    NULL,
+    'pending',
+    'Application created',
+    p_user_id
+  );
+
+  SELECT *
+  FROM applications
+  WHERE id = v_app_id;
+END$$
+DELIMITER ;
+
+DROP PROCEDURE IF EXISTS sp_update_application_status;
+DELIMITER $$
+CREATE PROCEDURE sp_update_application_status(
+  IN p_application_id INT UNSIGNED,
+  IN p_new_status ENUM('pending', 'reviewing', 'interview', 'offered', 'accepted', 'rejected', 'withdrawn'),
+  IN p_note_text VARCHAR(500),
+  IN p_changed_by_user_id INT UNSIGNED
+)
+BEGIN
+  DECLARE v_old_status ENUM('pending', 'reviewing', 'interview', 'offered', 'accepted', 'rejected', 'withdrawn');
+
+  SELECT status
+  INTO v_old_status
+  FROM applications
+  WHERE id = p_application_id
+  LIMIT 1;
+
+  UPDATE applications
+  SET status = p_new_status
+  WHERE id = p_application_id;
+
+  INSERT INTO application_status_history (
+    application_id,
+    old_status,
+    new_status,
+    note_text,
+    changed_by_user_id
+  ) VALUES (
+    p_application_id,
+    v_old_status,
+    p_new_status,
+    p_note_text,
+    p_changed_by_user_id
+  );
+END$$
+DELIMITER ;
+
+DROP PROCEDURE IF EXISTS sp_send_message;
+DELIMITER $$
+CREATE PROCEDURE sp_send_message(
+  IN p_conversation_id INT UNSIGNED,
+  IN p_sender_type ENUM('candidate', 'recruiter', 'system'),
+  IN p_sender_user_id INT UNSIGNED,
+  IN p_message_text TEXT
+)
+BEGIN
+  INSERT INTO messages (
+    conversation_id,
+    sender_type,
+    sender_user_id,
+    message_text
+  ) VALUES (
+    p_conversation_id,
+    p_sender_type,
+    p_sender_user_id,
+    p_message_text
+  );
+
+  UPDATE conversations
+  SET last_message_at = NOW()
+  WHERE id = p_conversation_id;
+END$$
+DELIMITER ;
+
+DROP PROCEDURE IF EXISTS sp_create_notification;
+DELIMITER $$
+CREATE PROCEDURE sp_create_notification(
+  IN p_user_id INT UNSIGNED,
+  IN p_type_name VARCHAR(80),
+  IN p_title VARCHAR(200),
+  IN p_body_text TEXT
+)
+BEGIN
+  INSERT INTO notifications (
+    user_id,
+    type_name,
+    title,
+    body_text
+  ) VALUES (
+    p_user_id,
+    p_type_name,
+    p_title,
+    p_body_text
+  );
+END$$
+DELIMITER ;
+
+-- ===== SEED DATA =====
+
+INSERT IGNORE INTO job_categories (name, slug, description) VALUES
+  ('UI/UX Designer', 'ui-ux-designer', 'Thiết kế trải nghiệm và giao diện sản phẩm số'),
+  ('Flutter Developer', 'flutter-developer', 'Phát triển ứng dụng di động bằng Flutter'),
+  ('Product Manager', 'product-manager', 'Quản lý sản phẩm và định hướng roadmap'),
+  ('Marketing', 'marketing', 'Triển khai các chiến dịch marketing đa kênh');
+
+INSERT IGNORE INTO skills (name, slug) VALUES
+  ('Figma', 'figma'),
+  ('UI Design', 'ui-design'),
+  ('UX Research', 'ux-research'),
+  ('Dart', 'dart'),
+  ('Flutter', 'flutter'),
+  ('REST API', 'rest-api'),
+  ('Product Strategy', 'product-strategy'),
+  ('Communication', 'communication');
+
+INSERT IGNORE INTO jobs (
+  id,
+  category_id,
+  company_name,
+  title,
+  description,
+  location,
+  salary_min,
+  salary_max,
+  employment_type,
+  level_name,
+  is_active
+) VALUES
+  (
+    1,
+    (SELECT id FROM job_categories WHERE slug = 'ui-ux-designer' LIMIT 1),
+    'Flutter Studio',
+    'Senior UI/UX Designer',
+    'Thiết kế trải nghiệm người dùng cho ứng dụng tuyển dụng.',
+    'Hồ Chí Minh, Việt Nam',
+    20000000,
+    30000000,
+    'full_time',
+    'Senior',
+    1
+  ),
+  (
+    2,
+    (SELECT id FROM job_categories WHERE slug = 'product-manager' LIMIT 1),
+    'Creative Lab',
+    'Product Designer',
+    'Thiết kế sản phẩm số theo định hướng business.',
+    'Hà Nội, Việt Nam',
+    15000000,
+    25000000,
+    'full_time',
+    'Mid-level',
+    1
+  ),
+  (
+    3,
+    (SELECT id FROM job_categories WHERE slug = 'flutter-developer' LIMIT 1),
+    'Tech Vision',
+    'Mobile Developer',
+    'Xây dựng ứng dụng di động Flutter và tích hợp API.',
+    'Đà Nẵng, Việt Nam',
+    18000000,
+    28000000,
+    'full_time',
+    'Mid-level',
+    1
+  );
+
+INSERT IGNORE INTO job_skills (job_id, skill_id, is_required)
+SELECT 1, id, 1 FROM skills WHERE slug IN ('figma', 'ui-design', 'ux-research')
+UNION ALL
+SELECT 2, id, 1 FROM skills WHERE slug IN ('figma', 'product-strategy', 'communication')
+UNION ALL
+SELECT 3, id, 1 FROM skills WHERE slug IN ('dart', 'flutter', 'rest-api');

@@ -1,0 +1,20 @@
+{
+  "name": "app-dart-auth-backend",
+  "version": "1.0.0",
+  "private": true,
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js",
+    "dev": "node --watch server.js"
+  },
+  "dependencies": {
+    "cors": "^2.8.6",
+    "dotenv": "^16.4.5",
+    "express": "^4.22.1",
+    "mysql2": "^3.21.1"
+  },
+  "description": "1. Copy `.env.example` to `.env` and update MySQL credentials.\r 2. Install dependencies:\r    - `npm install`\r 3. Start server:\r    - `npm run dev` (or `npm start`)",
+  "keywords": [],
+  "author": "",
+  "license": "ISC"
+}
